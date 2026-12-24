@@ -285,6 +285,13 @@ async def test__redirect_loop__stopped_by_max_redirects() -> None:
     assert len(harness.metrics.redirect_hops) == 2
 
 
+async def test__307__rewinds_the_body_before_the_next_hop() -> None:
+    harness = Harness(make_config())
+    script = ScriptedSend(FakeResponse(307, {"Location": "/next"}), FakeResponse(200))
+    await harness.engine.run(EngineRequest(method="PUT"), as_async_send(script))
+    assert harness.normalizer.rewinds == 1
+
+
 async def test__post_307_without_replayable_body__stops_at_the_redirect() -> None:
     harness = Harness(make_config(), freeze_ok=False)
     request = EngineRequest(method="POST")

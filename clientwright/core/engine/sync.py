@@ -161,6 +161,8 @@ class SyncAttemptEngine:
             self._norm.discard(response)
             apply_redirect(request, step)
             self._telemetry.redirect_hop(observation)
+            if step.needs_body_replay:
+                self._norm.rewind(request)
 
     def _freeze_if_needed(self, request: RequestView) -> bool:
         plan = self._plan

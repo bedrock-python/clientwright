@@ -49,6 +49,13 @@ def test__503_then_200__retries_discards_and_rewinds() -> None:
     assert harness.normalizer.rewinds == 1
 
 
+def test__307__rewinds_the_body_before_the_next_hop() -> None:
+    harness = Harness(make_config(), sync=True)
+    script = ScriptedSend(FakeResponse(307, {"Location": "/next"}), FakeResponse(200))
+    harness.engine.run(EngineRequest(method="PUT"), as_sync_send(script))
+    assert harness.normalizer.rewinds == 1
+
+
 def test__ambient_budget_pre_expired__raises_before_any_send() -> None:
     deps = AdapterDeps(deadline_source=FixedDeadlineSource(0.0))
     harness = Harness(make_config(), deps=deps, sync=True)
