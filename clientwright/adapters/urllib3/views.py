@@ -14,6 +14,7 @@ from typing import Any
 from ...core.engine.base import drop_headers
 from ...core.model import IDEMPOTENT_METHODS, RequestInfo, ResolvedTimeouts, origin_of
 from ...core.options import current_call_options
+from ...core.policy.budget import Deadline
 from ._imports import Timeout
 
 _BODY_HEADERS = ("content-length", "content-type", "transfer-encoding")
@@ -22,7 +23,7 @@ _BODY_HEADERS = ("content-length", "content-type", "transfer-encoding")
 class Urllib3CallSpec:
     """The mutable identity of one logical urlopen call."""
 
-    __slots__ = ("body", "headers", "kw", "method", "planned", "url")
+    __slots__ = ("body", "deadline", "headers", "kw", "method", "planned", "url")
 
     def __init__(self, method: str, url: str, headers: dict[str, str], body: Any, kw: dict[str, Any]) -> None:
         self.method = method
@@ -31,6 +32,7 @@ class Urllib3CallSpec:
         self.body = body
         self.kw = kw
         self.planned: ResolvedTimeouts | None = None
+        self.deadline: Deadline | None = None  # set in DELEGATED mode only
 
 
 def caller_timeouts_from(timeout: object) -> ResolvedTimeouts | None:

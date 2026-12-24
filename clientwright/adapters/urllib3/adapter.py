@@ -13,11 +13,11 @@ below the seam - with per-attempt metrics honestly absent.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from ...core.capabilities import Capability
-from ...core.config import ClientConfig, RetryConfig, RetryMode, is_set, resolve
+from ...core.config import ClientConfig, RetryMode, is_set, resolve
 from ...core.contracts.adapter import AdapterDeps
 from ...core.contracts.message import RequestView
 from ...core.engine.suppress import is_suppressed, suppressed
@@ -26,12 +26,14 @@ from ...core.errors import UnsupportedCapabilityError
 from ...core.model import ResolvedTimeouts
 from ...core.native import accepted_overrides, validate_native
 from ...core.plan import CallPlan, ClientHandle, ClientRuntime, compile_plan, register_handle
+from ...core.policy.budget import Deadline
 from ...core.policy.timeout import base_timeouts
 from ...core.telemetry.emitter import ClientTelemetry
-from ._imports import Retry, Timeout, urllib3
+from ._imports import Timeout, urllib3
 from .capabilities import CAPABILITIES
 from .errors import translate_call_error
 from .normalize import SyncUrllib3Normalizer
+from .retry import DeadlineTimeout, DelegatedRetry, translate_retry
 from .views import Urllib3CallSpec, Urllib3RequestView
 
 # urllib3 defaults timeouts to socket.getdefaulttimeout() (usually unbounded).
@@ -49,42 +51,24 @@ _RESERVED_MANAGER_KEYS: Mapping[str, str] = {
 }
 
 
-def translate_retry(retry: RetryConfig, max_redirects: int) -> Retry:
-    """Express RetryConfig as urllib3.util.Retry for DELEGATED mode.
-
-    urllib3's exponential backoff base is fixed at 2; ``multiplier`` is not
-    translated (declared in the capabilities notes).
-    """
-    return Retry(
-        total=retry.max_attempts - 1,
-        redirect=max_redirects,
-        backoff_factor=retry.initial_backoff,
-        backoff_max=retry.max_backoff,
-        backoff_jitter=retry.jitter * retry.initial_backoff,
-        status_forcelist=set(retry.retryable_status),
-        allowed_methods=frozenset(retry.methods),
-        respect_retry_after_header=retry.respect_retry_after,
-        raise_on_status=False,
-        raise_on_redirect=False,
-    )
-
-
 class EngineUrlopen:
     """The instance-injected urlopen: one call in, one engine-driven logical call out."""
 
-    __slots__ = ("_blocking", "_delegated_retry", "_engine", "_manager")
+    __slots__ = ("_blocking", "_deadline", "_delegated_retry", "_engine", "_manager")
 
     def __init__(
         self,
         manager: urllib3.PoolManager,
         engine: SyncAttemptEngine,
-        delegated_retry: Retry | None,
+        delegated_retry: DelegatedRetry | None,
         blocking_pool: bool,
+        deadline: Callable[[], Deadline],
     ) -> None:
         self._manager = manager
         self._engine = engine
         self._delegated_retry = delegated_retry
         self._blocking = blocking_pool
+        self._deadline = deadline
 
     def _native_urlopen(self, method: str, url: str, **kw: Any) -> Any:
         return type(self._manager).urlopen(self._manager, method, url, **kw)
@@ -97,7 +81,8 @@ class EngineUrlopen:
         kw["body"] = spec.body
         if self._delegated_retry is not None:
             # Native machinery owns retries AND redirects below the seam.
-            kw["retries"] = self._delegated_retry
+            assert spec.deadline is not None
+            kw["retries"] = self._delegated_retry.for_call(view.info, spec.deadline)
             kw.setdefault("redirect", True)
         else:
             # The engine owns the loop: raw errors, no native retry, no native
@@ -106,7 +91,10 @@ class EngineUrlopen:
             kw["redirect"] = False
         planned = spec.planned
         if planned is not None:
-            kw["timeout"] = Timeout(connect=planned.connect, read=planned.read)
+            if self._delegated_retry is not None and spec.deadline is not None:
+                kw["timeout"] = DeadlineTimeout(spec.deadline, planned.connect, planned.read)
+            else:
+                kw["timeout"] = Timeout(connect=planned.connect, read=planned.read)
             if self._blocking and planned.pool_acquire is not None:
                 kw.setdefault("pool_timeout", planned.pool_acquire)
         with suppressed():
@@ -121,6 +109,8 @@ class EngineUrlopen:
         headers = dict(headers_arg) if headers_arg is not None else dict(self._manager.headers or {})
         body = kw.pop("body", None)
         spec = Urllib3CallSpec(method, url, headers, body, kw)
+        if self._delegated_retry is not None:
+            spec.deadline = self._deadline()  # the native loop runs out of the engine's sight
         return self._engine.run(spec, self._send)
 
 
@@ -239,7 +229,9 @@ class Urllib3Adapter:
         # The instance attribute shadows the class method for every entry point
         # (request/request_encode_* all funnel into self.urlopen), while
         # type(manager) stays the genuine native class.
-        manager.urlopen = EngineUrlopen(manager, engine, delegated_retry, per_host is not None)  # type: ignore[method-assign]
+        manager.urlopen = EngineUrlopen(  # type: ignore[method-assign]
+            manager, engine, delegated_retry, per_host is not None, engine.deadline
+        )
         handle: ClientHandle[Any] = ClientHandle(
             client=manager,
             adapter=self.name,

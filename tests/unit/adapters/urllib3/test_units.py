@@ -138,6 +138,12 @@ def test__config__maps_into_native_retry() -> None:
     assert retry.raise_on_status is False
 
 
+def test__unreadable_retry_after__ignored_instead_of_raised() -> None:
+    retry = translate_retry(RetryConfig(mode=RetryMode.DELEGATED), max_redirects=3)
+    response = urllib3.HTTPResponse(status=503, headers={"Retry-After": "soon"})
+    assert retry.get_retry_after(response) is None
+
+
 def test__delegated_mode__disables_attempt_metrics_in_plan() -> None:
     config = clientwright.ClientConfig(
         service_name="s",

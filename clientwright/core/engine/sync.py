@@ -59,7 +59,7 @@ class SyncAttemptEngine:
         final_outcome = Outcome(kind=FailureKind.UNKNOWN)
         response: ResponseView | None = None
         try:
-            deadline = self._deadline()
+            deadline = self.deadline()
             response, final_outcome = self._admitted(request, send, observation, deadline)
         except CallError as error:
             final_outcome = self._call_error_outcome(error)
@@ -100,7 +100,8 @@ class SyncAttemptEngine:
                 continue
         self._telemetry.tracer.inject_context(headers)
 
-    def _deadline(self) -> Deadline:
+    def deadline(self) -> Deadline:
+        """A fresh budget for one logical call: the configured total and the ambient one."""
         ambient = self._deps.deadline_source.remaining() if self._deps.deadline_source is not None else None
         return Deadline.intersect(self._runtime.clock, self._plan.config.timeout.total, ambient)
 
