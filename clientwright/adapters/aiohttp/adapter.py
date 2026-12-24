@@ -30,6 +30,7 @@ from ...core.policy.timeout import base_timeouts
 from ...core.telemetry.emitter import ClientTelemetry
 from ._imports import aiohttp
 from .capabilities import CAPABILITIES
+from .cookies import SessionCookies
 from .errors import translate_call_error
 from .middleware import EngineMiddleware, ProxyRouter
 from .normalize import AsyncAiohttpNormalizer
@@ -189,6 +190,7 @@ class AiohttpAdapter:
             normalizer=AsyncAiohttpNormalizer(),
             deps=deps,
             translate=translate_call_error,
+            cookies=SessionCookies(),
         )
         middleware = EngineMiddleware(engine, _proxy_router(config))
         # total=None ON PURPOSE: aiohttp's total timer would wrap the engine's

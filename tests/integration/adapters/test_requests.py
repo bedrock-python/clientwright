@@ -119,6 +119,18 @@ def test__chain__followed_by_engine_with_hop_metric(
     session.close()
 
 
+def test__request_prepared_by_hand__redirected(origin: OriginServer, deps: AdapterDeps) -> None:
+    # Its jar is None: only prepare() creates one.
+    prepared = requests.PreparedRequest()
+    prepared.prepare_method("GET")
+    prepared.prepare_url(origin.url + "/redirect/1", None)
+    prepared.prepare_headers({})
+    session = build(config_for(), deps)
+    response = session.send(prepared)
+    session.close()
+    assert response.status_code == 200
+
+
 def test__loop__raises_dual_family_too_many_redirects(origin: OriginServer, deps: AdapterDeps) -> None:
     session = build(config_for(max_redirects=3), deps)
     with pytest.raises(RequestsTooManyRedirectsError) as excinfo:

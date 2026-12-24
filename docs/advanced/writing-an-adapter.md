@@ -40,6 +40,10 @@ mind your SDK's exception *inheritance* (clientwright's own test campaign caught
 a ladder ordered wrong for urllib3 v2, where DNS errors subclass connect
 timeouts). Write the classification tests first.
 
+If your SDK has a cookie jar, also pass the engine a `RedirectCookies`
+(`cookies=...`). The engine follows redirects itself, so the SDK never sees the
+`Set-Cookie` of a hop unless `store` hands it over.
+
 ## 3. Build and wire
 
 Your adapter class exposes `build_async` and/or `build_sync`: construct the

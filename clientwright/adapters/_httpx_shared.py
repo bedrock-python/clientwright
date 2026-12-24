@@ -495,6 +495,30 @@ class SyncFamilyNormalizer:
         return None
 
 
+class FamilyCookies:
+    """The client's cookie jar on owned redirect hops, as the SDK's own follower treats it.
+
+    Bound to the client right after the builder creates it; the jar is looked
+    up on every hop because ``client.cookies`` can be reassigned.
+    """
+
+    __slots__ = ("client",)
+
+    def __init__(self) -> None:
+        self.client: Any = None
+
+    def store(self, request: Any, response: Any) -> None:
+        # The jar files a cookie under the URL of ``response.request``, which
+        # the client sets only on the response it gets back.
+        response.native.request = request.native
+        self.client.cookies.extract_cookies(response.native)
+
+    def apply(self, request: Any) -> None:
+        # The jar never replaces a header that is already there.
+        request.headers.pop("cookie", None)
+        self.client.cookies.set_cookie_header(request.native)
+
+
 class AsyncEngineTransportMixin:
     """Bound by adapters as ``class T(AsyncEngineTransportMixin, sdk.AsyncBaseTransport)``."""
 
@@ -689,6 +713,7 @@ class FamilyAdapter:
         )
         plan = self._compile(config, native, sync=False)
         base = base_timeouts(config.timeout, NATIVE_TIMEOUT_DEFAULTS)
+        cookies = FamilyCookies()
         engine = AsyncAttemptEngine(
             plan=plan,
             runtime=runtime,
@@ -696,6 +721,7 @@ class FamilyAdapter:
             normalizer=type(self).async_normalizer(timeout_dict(base), runtime.clock),
             deps=deps,
             translate=type(self).translate,
+            cookies=cookies,
         )
         transport_kwargs = self._transport_kwargs(config, native.get("transport", {}))
 
@@ -723,6 +749,7 @@ class FamilyAdapter:
             timeout=self._client_timeout(base),
             **native.get("client", {}),
         )
+        cookies.client = client
         handle: ClientHandle[Any] = ClientHandle(
             client=client,
             adapter=self.name,
@@ -746,6 +773,7 @@ class FamilyAdapter:
         )
         plan = self._compile(config, native, sync=True)
         base = base_timeouts(config.timeout, NATIVE_TIMEOUT_DEFAULTS)
+        cookies = FamilyCookies()
         engine = SyncAttemptEngine(
             plan=plan,
             runtime=runtime,
@@ -753,6 +781,7 @@ class FamilyAdapter:
             normalizer=type(self).sync_normalizer(timeout_dict(base), runtime.clock),
             deps=deps,
             translate=type(self).translate,
+            cookies=cookies,
         )
         transport_kwargs = self._transport_kwargs(config, native.get("transport", {}))
 
@@ -777,6 +806,7 @@ class FamilyAdapter:
             timeout=self._client_timeout(base),
             **native.get("client", {}),
         )
+        cookies.client = client
         handle: ClientHandle[Any] = ClientHandle(
             client=client,
             adapter=self.name,
