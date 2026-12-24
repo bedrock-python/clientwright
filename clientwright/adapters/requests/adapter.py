@@ -30,6 +30,7 @@ from ...core.plan import CallPlan, ClientHandle, ClientRuntime, compile_plan, re
 from ...core.telemetry.emitter import ClientTelemetry
 from ._imports import HTTPAdapter, requests, urllib3
 from .capabilities import CAPABILITIES
+from .cookies import SessionCookies
 from .errors import translate_call_error
 from .normalize import SyncRequestsNormalizer
 from .views import CALLER_TIMEOUT_ATTRIBUTE, RequestsRequestView
@@ -157,6 +158,7 @@ class RequestsAdapter:
             config, clock=deps.clock, circuit_listener=telemetry.circuit_state_changed
         )
         plan = self._compile(config, native)
+        cookies = SessionCookies()
         engine = SyncAttemptEngine(
             plan=plan,
             runtime=runtime,
@@ -164,6 +166,7 @@ class RequestsAdapter:
             normalizer=SyncRequestsNormalizer(),
             deps=deps,
             translate=translate_call_error,
+            cookies=cookies,
         )
         per_host = resolve(config.pool.max_connections_per_host, None)
         adapter_kwargs: dict[str, Any] = {
@@ -173,6 +176,7 @@ class RequestsAdapter:
         adapter_kwargs.update(native.get("adapter", {}))
         engine_adapter = EngineHTTPAdapter(engine, **adapter_kwargs)
         session = requests.Session()
+        cookies.session = session
         session.mount("http://", engine_adapter)
         session.mount("https://", engine_adapter)
         session.verify = config.tls.ca_bundle if config.tls.ca_bundle is not None else config.tls.verify

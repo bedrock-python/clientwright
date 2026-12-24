@@ -15,7 +15,7 @@ from contextlib import ExitStack
 from typing import Any
 
 from ..contracts.adapter import AdapterDeps
-from ..contracts.message import RequestView, ResponseView, SyncNormalizer
+from ..contracts.message import RedirectCookies, RequestView, ResponseView, SyncNormalizer
 from ..errors import CallError, CircuitOpenError, DeadlineExceededError
 from ..model import Attempt, FailureKind, Outcome, RequestInfo
 from ..plan import CallPlan, ClientRuntime
@@ -40,6 +40,7 @@ class SyncAttemptEngine:
         normalizer: SyncNormalizer,
         deps: AdapterDeps,
         translate: ErrorTranslator,
+        cookies: RedirectCookies | None = None,
     ) -> None:
         self._plan = plan
         self._runtime = runtime
@@ -47,6 +48,7 @@ class SyncAttemptEngine:
         self._norm = normalizer
         self._deps = deps
         self._translate = translate
+        self._cookies = cookies
 
     def run(self, native_request: Any, send: SyncSend) -> Any:
         clock = self._runtime.clock
@@ -156,13 +158,21 @@ class SyncAttemptEngine:
             except Exception:
                 # The caller gets the error, not the response: nobody else is
                 # left to give this connection back to the pool.
-                self._norm.discard(response)
+                self._consume(request, response)
                 raise
             if step is None or (step.needs_body_replay and not replayable):
                 return response, outcome
-            self._norm.discard(response)
+            self._consume(request, response)
             apply_redirect(request, step)
+            if self._cookies is not None:
+                self._cookies.apply(request)
             self._telemetry.redirect_hop(observation)
+
+    def _consume(self, request: RequestView, response: ResponseView) -> None:
+        """Take what the SDK needs from a hop it will never see, then let the response go."""
+        self._norm.discard(response)
+        if self._cookies is not None:
+            self._cookies.store(request, response)
 
     def _freeze_if_needed(self, request: RequestView) -> bool:
         plan = self._plan

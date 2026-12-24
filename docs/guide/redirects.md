@@ -31,6 +31,11 @@ The hop logic mirrors what browsers and mature SDKs converged on:
   rather than half-replayed.
 - A hop that crosses origins strips `Authorization`, `Proxy-Authorization` and
   `Cookie` — your credentials for service A are not service B's business.
+- Cookies work as in the SDK's own follower. A `Set-Cookie` on any hop lands in the
+  client's jar, and the jar chooses the `Cookie` header again for every hop by its
+  domain, path and secure rules. A `Cookie` header you wrote by hand never crosses
+  origins; on the same origin aiohttp keeps it, while httpx and requests replace it
+  with the jar's cookies. urllib3 has no jar.
 - Relative `Location` headers resolve against the request URL, per RFC.
 
 Each followed hop drains the redirect response first, so its connection returns to

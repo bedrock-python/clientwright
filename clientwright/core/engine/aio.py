@@ -14,7 +14,7 @@ from contextlib import AsyncExitStack
 from typing import Any
 
 from ..contracts.adapter import AdapterDeps
-from ..contracts.message import AsyncNormalizer, RequestView, ResponseView
+from ..contracts.message import AsyncNormalizer, RedirectCookies, RequestView, ResponseView
 from ..errors import AttemptTimeoutError, CallError, CircuitOpenError, DeadlineExceededError
 from ..model import Attempt, FailureKind, Outcome, RequestInfo
 from ..plan import CallPlan, ClientRuntime
@@ -41,6 +41,7 @@ class AsyncAttemptEngine:
         normalizer: AsyncNormalizer,
         deps: AdapterDeps,
         translate: ErrorTranslator,
+        cookies: RedirectCookies | None = None,
     ) -> None:
         self._plan = plan
         self._runtime = runtime
@@ -48,6 +49,7 @@ class AsyncAttemptEngine:
         self._norm = normalizer
         self._deps = deps
         self._translate = translate
+        self._cookies = cookies
 
     async def run(self, native_request: Any, send: AsyncSend) -> Any:
         clock = self._runtime.clock
@@ -160,13 +162,21 @@ class AsyncAttemptEngine:
             except Exception:
                 # The caller gets the error, not the response: nobody else is
                 # left to give this connection back to the pool.
-                await self._norm.discard(response)
+                await self._consume(request, response)
                 raise
             if step is None or (step.needs_body_replay and not replayable):
                 return response, outcome
-            await self._norm.discard(response)
+            await self._consume(request, response)
             apply_redirect(request, step)
+            if self._cookies is not None:
+                self._cookies.apply(request)
             self._telemetry.redirect_hop(observation)
+
+    async def _consume(self, request: RequestView, response: ResponseView) -> None:
+        """Take what the SDK needs from a hop it will never see, then let the response go."""
+        await self._norm.discard(response)
+        if self._cookies is not None:
+            self._cookies.store(request, response)
 
     async def _freeze_if_needed(self, request: RequestView) -> bool:
         plan = self._plan

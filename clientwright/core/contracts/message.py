@@ -115,8 +115,26 @@ class SyncNormalizer(Protocol):
     def conn_metrics(self, response: ResponseView) -> ConnMetrics | None: ...
 
 
+class RedirectCookies(Protocol):
+    """The SDK's cookie jar on the hops of an owned redirect.
+
+    The SDK only sees the final response, so without this a cookie set on the
+    way (a login that answers 302) would be lost. An adapter whose SDK has no
+    jar passes none.
+    """
+
+    def store(self, request: RequestView, response: ResponseView) -> None:
+        """Put the cookies of a hop into the jar. The request still has the URL that was asked."""
+        ...
+
+    def apply(self, request: RequestView) -> None:
+        """Choose the Cookie header again, by the jar's rules, for the URL the request has now."""
+        ...
+
+
 __all__ = [
     "AsyncNormalizer",
+    "RedirectCookies",
     "RequestView",
     "ResponseView",
     "SyncNormalizer",

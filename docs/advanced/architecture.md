@@ -63,7 +63,7 @@ The interesting properties fall out of the order, not out of cleverness:
 
 ## Views and normalizers: the adapter contract
 
-The engine never touches an SDK object. It sees three small protocols:
+The engine never touches an SDK object. It sees a few small protocols:
 
 - **`RequestView`** — method, URL, mutable headers, caller timeouts,
   `apply_timeouts`, `retarget` (for redirect hops).
@@ -73,6 +73,9 @@ The engine never touches an SDK object. It sees three small protocols:
   operations that genuinely differ per SDK: `freeze` (make the body
   replayable), `rewind` (before a retry), `discard` (drain a response so its
   connection returns to the pool).
+- **`RedirectCookies`** (only for an SDK with a cookie jar): `store` puts the
+  cookies of a redirect hop into the jar, `apply` lets the jar choose the
+  `Cookie` header for the next hop.
 
 That is the entire adapter surface. An adapter is a seam installation plus these
 translations — the engine, policies and telemetry are inherited, not
