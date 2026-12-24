@@ -6,6 +6,8 @@ mirrors the httpx sync suite.
 
 from __future__ import annotations
 
+import io
+
 import pytest
 
 requests = pytest.importorskip("requests", reason="requires the [requests] extra")
@@ -19,6 +21,7 @@ from clientwright.adapters.requests import (  # noqa: E402
 )
 from clientwright.core.config import CircuitBreakerConfig  # noqa: E402
 from clientwright.core.testing import OriginServer, RecordingMetrics  # noqa: E402
+from tests.helpers.scripted_server import Reply, ScriptedServer, SeenRequest  # noqa: E402
 
 FAST_RETRY = RetryConfig(max_attempts=3, initial_backoff=0.01, jitter=0.0)
 
@@ -137,6 +140,23 @@ def test__loop__raises_dual_family_too_many_redirects(origin: OriginServer, deps
         session.get(origin.url + "/redirect-loop")
     assert isinstance(excinfo.value, requests.TooManyRedirects)
     session.close()
+
+
+@pytest.mark.parametrize("status", [307, 308])
+def test__file_body__is_sent_again_on_the_next_hop(status: int, deps: AdapterDeps) -> None:
+    def reply(request: SeenRequest) -> Reply:
+        if request.path == "/upload":
+            return Reply(status, (("Location", "/final"),))
+        return Reply()
+
+    session = build(config_for(), deps)
+    source = io.BytesIO(b"skipped" + b"x" * 1000)
+    source.seek(len(b"skipped"))
+    with ScriptedServer(reply) as server:
+        response = session.put(server.url() + "/upload", data=source, timeout=2.0)
+        session.close()
+    assert response.status_code == 200
+    assert [(seen.path, len(seen.body)) for seen in server.seen] == [("/upload", 1000), ("/final", 1000)]
 
 
 def test__post_303__demoted_to_get_with_dropped_body(origin: OriginServer, deps: AdapterDeps) -> None:

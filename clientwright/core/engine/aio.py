@@ -171,6 +171,8 @@ class AsyncAttemptEngine:
             if self._cookies is not None:
                 self._cookies.apply(request)
             self._telemetry.redirect_hop(observation)
+            if step.needs_body_replay:
+                await self._norm.rewind(request)
 
     async def _consume(self, request: RequestView, response: ResponseView) -> None:
         """Take what the SDK needs from a hop it will never see, then let the response go."""
