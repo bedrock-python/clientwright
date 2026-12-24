@@ -11,6 +11,7 @@ from urllib.parse import urljoin
 
 from ..contracts.message import RequestView, ResponseView
 from ..model import origin_of
+from .base import drop_headers
 
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
@@ -56,8 +57,7 @@ def plan_redirect(response: ResponseView, request: RequestView) -> RedirectStep 
 
 def apply_redirect(request: RequestView, step: RedirectStep) -> None:
     if step.cross_origin:
-        for name in CROSS_ORIGIN_STRIP:
-            request.headers.pop(name, None)
+        drop_headers(request.headers, CROSS_ORIGIN_STRIP)
     request.retarget(step.url, method=step.method, drop_body=step.drop_body)
 
 
