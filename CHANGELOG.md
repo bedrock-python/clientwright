@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.3](https://github.com/bedrock-python/clientwright/compare/clientwright-v0.5.2...clientwright-v0.5.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* end the wait for a per-host slot at the total deadline ([#107](https://github.com/bedrock-python/clientwright/issues/107)) ([40bfa25](https://github.com/bedrock-python/clientwright/commit/40bfa25b45475f7af1700c5d9380844029fbf85c))
+* ignore a Retry-After value with digits outside ASCII ([#111](https://github.com/bedrock-python/clientwright/issues/111)) ([18c68a8](https://github.com/bedrock-python/clientwright/commit/18c68a874733d4b64a8b6c916a4fe3c5a88c8397))
+* ignore circuit results from calls admitted before a state change ([#108](https://github.com/bedrock-python/clientwright/issues/108)) ([db721d9](https://github.com/bedrock-python/clientwright/commit/db721d9ff176540d8c7677eada4b3d6b40e40c43))
+* keep the cookies a redirect hop sets ([#106](https://github.com/bedrock-python/clientwright/issues/106)) ([0b5ca46](https://github.com/bedrock-python/clientwright/commit/0b5ca460c4f8f865030b7b1aeb2f0762fea0fd1e))
+* keep the per-call flag, Retry-After cap and total deadline in delegated retries ([#109](https://github.com/bedrock-python/clientwright/issues/109)) ([51a94a4](https://github.com/bedrock-python/clientwright/commit/51a94a48e96dc5eb1780e390dc7c7981cf8c6a32))
+* raise the error of a failing request body in the httpx adapters ([#110](https://github.com/bedrock-python/clientwright/issues/110)) ([1bf7c8f](https://github.com/bedrock-python/clientwright/commit/1bf7c8fd62d581c77fb8b8018b06c630155ea043))
+* send a file body again after a 307 or 308 redirect ([#105](https://github.com/bedrock-python/clientwright/issues/105)) ([3e3e3c1](https://github.com/bedrock-python/clientwright/commit/3e3e3c1d150f7564afe28eb6fb29d89d10e0bdff))
+
 ## [0.5.2](https://github.com/bedrock-python/clientwright/compare/clientwright-v0.5.1...clientwright-v0.5.2) (2026-12-24)
 
 
