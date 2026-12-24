@@ -283,6 +283,14 @@ async def test__redirect_loop__stopped_by_max_redirects() -> None:
         await harness.engine.run(EngineRequest(), as_async_send(script))
     assert script.sent == 3
     assert len(harness.metrics.redirect_hops) == 2
+    assert harness.normalizer.discards == 3  # the last 302 too: the caller never sees it
+
+
+async def test__redirect_to_an_unparsable_location__discards_the_response() -> None:
+    harness = Harness(make_config())
+    with pytest.raises(ValueError):
+        await harness.engine.run(EngineRequest(), as_async_send(ScriptedSend(redirect_response("http://[::1"))))
+    assert harness.normalizer.discards == 1
 
 
 async def test__post_307_without_replayable_body__stops_at_the_redirect() -> None:

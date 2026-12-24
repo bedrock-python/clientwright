@@ -15,13 +15,13 @@ from typing import Any
 
 from ..contracts.adapter import AdapterDeps
 from ..contracts.message import AsyncNormalizer, RequestView, ResponseView
-from ..errors import AttemptTimeoutError, CallError, CircuitOpenError, DeadlineExceededError, TooManyRedirectsError
+from ..errors import AttemptTimeoutError, CallError, CircuitOpenError, DeadlineExceededError
 from ..model import Attempt, FailureKind, Outcome, RequestInfo
 from ..plan import CallPlan, ClientRuntime
 from ..policy.budget import Deadline
 from ..telemetry.emitter import CallObservation, ClientTelemetry
 from .base import SKIP_REASONS, deadline_header_value, inject_static_headers
-from .redirects import apply_redirect, plan_redirect
+from .redirects import apply_redirect, next_hop
 
 type AsyncSend = Callable[[RequestView], Awaitable[Any]]
 type ErrorTranslator = Callable[[CallError], BaseException]
@@ -155,12 +155,14 @@ class AsyncAttemptEngine:
                 return response, outcome
             if plan.config.redirects.value != "owned":
                 return response, outcome
-            step = plan_redirect(response, request)
-            if step is None:
-                return response, outcome
-            if observation.hops >= plan.config.max_redirects:
-                raise TooManyRedirectsError(plan.config.max_redirects)
-            if step.needs_body_replay and not replayable:
+            try:
+                step = next_hop(response, request, hops=observation.hops, limit=plan.config.max_redirects)
+            except Exception:
+                # The caller gets the error, not the response: nobody else is
+                # left to give this connection back to the pool.
+                await self._norm.discard(response)
+                raise
+            if step is None or (step.needs_body_replay and not replayable):
                 return response, outcome
             await self._norm.discard(response)
             apply_redirect(request, step)

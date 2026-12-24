@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 
 from ..contracts.message import RequestView, ResponseView
+from ..errors import TooManyRedirectsError
 from ..model import origin_of
 from .base import drop_headers
 
@@ -55,10 +56,25 @@ def plan_redirect(response: ResponseView, request: RequestView) -> RedirectStep 
     )
 
 
+def next_hop(response: ResponseView, request: RequestView, *, hops: int, limit: int) -> RedirectStep | None:
+    """``plan_redirect`` under the hop limit: a redirect past it is an error."""
+    step = plan_redirect(response, request)
+    if step is not None and hops >= limit:
+        raise TooManyRedirectsError(limit)
+    return step
+
+
 def apply_redirect(request: RequestView, step: RedirectStep) -> None:
     if step.cross_origin:
         drop_headers(request.headers, CROSS_ORIGIN_STRIP)
     request.retarget(step.url, method=step.method, drop_body=step.drop_body)
 
 
-__all__ = ["CROSS_ORIGIN_STRIP", "REDIRECT_STATUSES", "RedirectStep", "apply_redirect", "plan_redirect"]
+__all__ = [
+    "CROSS_ORIGIN_STRIP",
+    "REDIRECT_STATUSES",
+    "RedirectStep",
+    "apply_redirect",
+    "next_hop",
+    "plan_redirect",
+]

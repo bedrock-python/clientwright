@@ -9,11 +9,12 @@ only asserts what must NOT differ.
 from __future__ import annotations
 
 import itertools
+import threading
 import time
 
 import pytest
 
-from clientwright.core.config import CircuitBreakerConfig, RetryConfig, TimeoutConfig
+from clientwright.core.config import CircuitBreakerConfig, PoolConfig, RetryConfig, TimeoutConfig
 from clientwright.core.testing import OriginServer
 from tests.helpers.drivers import (
     ASYNC_ADAPTERS,
@@ -339,3 +340,46 @@ def test__redirect_loop__bounded_by_max_redirects_sync(adapter_name: str, origin
         driver.close(client)
     assert len(metrics.calls) == 1
     assert len(metrics.redirect_hops) == 2
+
+
+# --- a redirect loop gives its connection back -------------------------------
+
+# One connection for everything, so a single leaked one starves the next call.
+ONE_CONNECTION = PoolConfig(max_connections=1, max_connections_per_host=1)
+
+
+@pytest.mark.parametrize("adapter_name", adapter_params(ASYNC_ADAPTERS))
+async def test__redirect_loop__leaves_the_pool_usable(adapter_name: str, origin: OriginServer) -> None:
+    driver = get_driver(adapter_name)
+    _, deps = fresh_deps()
+    config = battery_config(driver, origin, retry=None, pool=ONE_CONNECTION, timeout=TimeoutConfig(total=2.0))
+    client = driver.build(config, deps)
+    try:
+        with pytest.raises(driver.family_errors()):
+            await driver.request(client, origin.url, "GET", "/redirect-loop")
+        response = await driver.request(client, origin.url, "GET", "/echo")
+    finally:
+        await driver.close(client)
+    assert response.status == 200
+
+
+@pytest.mark.parametrize("adapter_name", adapter_params(SYNC_ADAPTERS))
+def test__redirect_loop__leaves_the_pool_usable_sync(adapter_name: str, origin: OriginServer) -> None:
+    driver = get_driver(adapter_name)
+    _, deps = fresh_deps()
+    config = battery_config(driver, origin, retry=None, pool=ONE_CONNECTION, timeout=TimeoutConfig(total=2.0))
+    client = driver.build(config, deps)
+    statuses: list[int] = []
+
+    def next_call() -> None:
+        statuses.append(driver.request(client, origin.url, "GET", "/echo").status)
+
+    with pytest.raises(driver.family_errors()):
+        driver.request(client, origin.url, "GET", "/redirect-loop")
+    # requests waits for a pool slot without any timeout: a leak would hang the
+    # test run, so the follow-up call gets a thread that can be left behind.
+    follow_up = threading.Thread(target=next_call, daemon=True)
+    follow_up.start()
+    follow_up.join(timeout=5.0)
+    assert statuses == [200]
+    driver.close(client)
