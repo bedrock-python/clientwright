@@ -126,13 +126,14 @@ class AsyncAttemptEngine:
         info = request.info
         self._inject_headers(request)
         circuit_key: str | None = None
+        circuit_period: int | None = None
         async with AsyncExitStack() as stack:
             if plan.use_origin_limiter and runtime.async_limiter is not None:
                 slot = runtime.async_limiter.acquire(info.origin)
                 await self._within(deadline, stack.enter_async_context(slot))
             if runtime.circuits is not None and plan.config.circuit_breaker is not None:
                 circuit_key = info.circuit_key(plan.config.circuit_breaker.key)
-                runtime.circuits.check(circuit_key)
+                circuit_period = runtime.circuits.check(circuit_key)
             if runtime.retry_budgets is not None:
                 runtime.retry_budgets.earn(info.origin)
             outcome = Outcome(kind=FailureKind.UNKNOWN)
@@ -155,9 +156,9 @@ class AsyncAttemptEngine:
             finally:
                 if circuit_key is not None and runtime.circuits is not None:
                     if aborted:
-                        runtime.circuits.record_aborted(circuit_key)
+                        runtime.circuits.record_aborted(circuit_key, circuit_period)
                     else:
-                        runtime.circuits.record(circuit_key, outcome)
+                        runtime.circuits.record(circuit_key, outcome, circuit_period)
         raise AssertionError("unreachable")  # pragma: no cover - AsyncExitStack never swallows
 
     async def _hops(

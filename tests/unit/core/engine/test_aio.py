@@ -24,7 +24,7 @@ from clientwright.core.errors import (
     DeadlineExceededError,
     TooManyRedirectsError,
 )
-from clientwright.core.model import ConnMetrics, ResolvedTimeouts
+from clientwright.core.model import ConnMetrics, FailureKind, Outcome, ResolvedTimeouts
 from clientwright.core.policy.circuit import CircuitState
 from clientwright.core.testing import ManualClock
 from tests.helpers.engine import (
@@ -278,6 +278,24 @@ async def test__attempt_timeout_error_from_below__classified_and_trips_the_break
     assert harness.call_outcomes == ["attempt_timeout"]
     with pytest.raises(CircuitOpenError):
         await harness.engine.run(EngineRequest(), as_async_send(ScriptedSend()))
+
+
+async def test__call_from_before_the_outage__does_not_close_the_circuit() -> None:
+    config = make_config(retry=None, circuit_breaker=CircuitBreakerConfig(fail_threshold=1, recovery_timeout=5.0))
+    clock = ManualClock()
+    harness = Harness(config, clock=clock)
+    circuits = harness.runtime.circuits
+    assert circuits is not None
+
+    async def slow_send(request: EngineRequest) -> FakeResponse:
+        key = request.info.circuit_key(CircuitBreakerConfig().key)
+        circuits.record(key, Outcome(kind=FailureKind.CONNECT_ERROR))  # someone else's call fails: OPEN
+        clock.advance(6.0)
+        circuits.check(key)  # and another one becomes the probe
+        return FakeResponse(200)
+
+    await harness.engine.run(EngineRequest(), slow_send)
+    assert next(iter(circuits.snapshot().values())).state is CircuitState.HALF_OPEN
 
 
 # --- retry gates ---

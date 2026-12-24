@@ -213,3 +213,42 @@ def test__listener__notified_on_transitions() -> None:
     circuits.check(KEY)
     circuits.record(KEY, OK)
     assert [state for _, state in seen] == [CircuitState.OPEN, CircuitState.HALF_OPEN, CircuitState.CLOSED]
+
+
+# --- results from an earlier period ---
+
+
+def test__result_of_a_call_from_before_the_outage__does_not_touch_the_probe() -> None:
+    clock = ManualClock()
+    circuits = registry(clock)
+    slow = circuits.check(KEY)
+    for _ in range(2):
+        circuits.record(KEY, FAIL, circuits.check(KEY))
+    clock.advance(11.0)
+    probe = circuits.check(KEY)  # HALF_OPEN, the only slot
+
+    circuits.record(KEY, OK, slow)
+    circuits.record(KEY, FAIL, slow)
+    circuits.record_aborted(KEY, slow)
+
+    assert circuits.snapshot()[KEY].state is CircuitState.HALF_OPEN
+    with pytest.raises(CircuitOpenError):
+        circuits.check(KEY)  # the probe still holds its slot
+    circuits.record(KEY, OK, probe)
+    assert circuits.snapshot()[KEY].state is CircuitState.CLOSED
+
+
+def test__probe_that_outlives_its_half_open_period__is_ignored_in_the_next_one() -> None:
+    clock = ManualClock()
+    circuits = registry(clock, half_open_max_calls=2)
+    for _ in range(2):
+        circuits.record(KEY, FAIL, circuits.check(KEY))
+    clock.advance(11.0)
+    failing, hanging = circuits.check(KEY), circuits.check(KEY)
+    circuits.record(KEY, FAIL, failing)  # OPEN again
+    clock.advance(11.0)
+    circuits.check(KEY)  # the next HALF_OPEN
+
+    circuits.record(KEY, OK, hanging)
+
+    assert circuits.snapshot()[KEY].state is CircuitState.HALF_OPEN

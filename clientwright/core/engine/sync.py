@@ -112,6 +112,7 @@ class SyncAttemptEngine:
         info = request.info
         self._inject_headers(request)
         circuit_key: str | None = None
+        circuit_period: int | None = None
         with ExitStack() as stack:
             if plan.use_origin_limiter and runtime.sync_limiter is not None:
                 try:
@@ -120,7 +121,7 @@ class SyncAttemptEngine:
                     raise DeadlineExceededError(deadline.total or 0.0) from error
             if runtime.circuits is not None and plan.config.circuit_breaker is not None:
                 circuit_key = info.circuit_key(plan.config.circuit_breaker.key)
-                runtime.circuits.check(circuit_key)
+                circuit_period = runtime.circuits.check(circuit_key)
             if runtime.retry_budgets is not None:
                 runtime.retry_budgets.earn(info.origin)
             outcome = Outcome(kind=FailureKind.UNKNOWN)
@@ -142,9 +143,9 @@ class SyncAttemptEngine:
             finally:
                 if circuit_key is not None and runtime.circuits is not None:
                     if aborted:
-                        runtime.circuits.record_aborted(circuit_key)
+                        runtime.circuits.record_aborted(circuit_key, circuit_period)
                     else:
-                        runtime.circuits.record(circuit_key, outcome)
+                        runtime.circuits.record(circuit_key, outcome, circuit_period)
         raise AssertionError("unreachable")  # pragma: no cover - ExitStack never swallows
 
     def _hops(

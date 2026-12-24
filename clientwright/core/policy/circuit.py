@@ -5,6 +5,10 @@ loop and ``record`` once with the final outcome, so retries cannot pump the
 failure counter of a single call. A call that dies without a classified outcome
 (cancellation, adapter fault) is ``record_aborted`` - it releases its half-open
 slot but is neither a success nor a failure signal.
+
+Every state change starts a new period, and a result counts only in the period
+its call was admitted in. A slow call from before the outage must not close the
+circuit, or hand out another probe, while the real probe is still in flight.
 """
 
 from __future__ import annotations
@@ -35,6 +39,12 @@ class _KeyState:
     failures: int = 0
     opened_at: float = 0.0
     half_open_in_flight: int = 0
+    period: int = 0  # grows by one on every state change
+
+    def enter(self, state: CircuitState) -> None:
+        self.state = state
+        self.half_open_in_flight = 0
+        self.period += 1
 
     @property
     def evictable(self) -> bool:
@@ -95,8 +105,11 @@ class CircuitRegistry:
             except Exception:
                 logger.debug("Circuit state listener failed for %s", key, exc_info=True)
 
-    def check(self, key: str) -> None:
+    def check(self, key: str) -> int:
         """Admit or reject the logical call; may transition OPEN -> HALF_OPEN.
+
+        Returns the period the call was admitted in, to be handed back with its
+        result.
 
         The call that performs the transition consumes one half-open slot, so at
         most ``half_open_max_calls`` trial calls are in flight (the legacy kit
@@ -111,13 +124,13 @@ class CircuitRegistry:
                     elapsed = self._clock() - state.opened_at
                     if elapsed < config.recovery_timeout:
                         raise CircuitOpenError(key, retry_after=config.recovery_timeout - elapsed)
-                    state.state = CircuitState.HALF_OPEN
-                    state.half_open_in_flight = 0
+                    state.enter(CircuitState.HALF_OPEN)
                     transitions.append((key, CircuitState.HALF_OPEN))
                 if state.state is CircuitState.HALF_OPEN:
                     if state.half_open_in_flight >= config.half_open_max_calls:
                         raise CircuitOpenError(key)
                     state.half_open_in_flight += 1
+                return state.period
         finally:
             self._notify(transitions)
 
@@ -129,12 +142,18 @@ class CircuitRegistry:
             return outcome.status_code is not None and outcome.status_code >= 500
         return True
 
-    def record(self, key: str, outcome: Outcome) -> None:
-        """Record the FINAL outcome of one admitted logical call."""
+    def record(self, key: str, outcome: Outcome, period: int | None = None) -> None:
+        """Record the FINAL outcome of one admitted logical call.
+
+        ``period`` is what ``check`` returned; a result from another period is
+        ignored. None means the current one.
+        """
         config = self._config
         transitions: list[tuple[str, CircuitState]] = []
         with self._lock:
             state = self._get(key)
+            if period is not None and period != state.period:
+                return
             if state.state is CircuitState.HALF_OPEN and state.half_open_in_flight > 0:
                 state.half_open_in_flight -= 1
             if self._trips(outcome):
@@ -142,22 +161,23 @@ class CircuitRegistry:
                 if state.state is CircuitState.HALF_OPEN or (
                     state.state is CircuitState.CLOSED and state.failures >= config.fail_threshold
                 ):
-                    state.state = CircuitState.OPEN
+                    state.enter(CircuitState.OPEN)
                     state.opened_at = self._clock()
-                    state.half_open_in_flight = 0
                     transitions.append((key, CircuitState.OPEN))
             else:
                 if state.state is CircuitState.HALF_OPEN:
-                    state.state = CircuitState.CLOSED
+                    state.enter(CircuitState.CLOSED)
                     transitions.append((key, CircuitState.CLOSED))
                 state.failures = 0
         self._notify(transitions)
 
-    def record_aborted(self, key: str) -> None:
+    def record_aborted(self, key: str, period: int | None = None) -> None:
         """An admitted call died without a classified outcome (cancellation,
         adapter fault): release its half-open slot, count nothing."""
         with self._lock:
             state = self._get(key)
+            if period is not None and period != state.period:
+                return
             if state.state is CircuitState.HALF_OPEN and state.half_open_in_flight > 0:
                 state.half_open_in_flight -= 1
 
