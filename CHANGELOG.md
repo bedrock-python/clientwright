@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.2](https://github.com/bedrock-python/clientwright/compare/clientwright-v0.5.1...clientwright-v0.5.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* return the connection to the pool when a redirect ends in an error ([#102](https://github.com/bedrock-python/clientwright/issues/102)) ([8cd3d97](https://github.com/bedrock-python/clientwright/commit/8cd3d97f026e917624b06e3279c0addee68a2c54))
+* strip credentials on a cross-origin redirect in the urllib3 adapter ([#103](https://github.com/bedrock-python/clientwright/issues/103)) ([4b1f0c4](https://github.com/bedrock-python/clientwright/commit/4b1f0c4d22b0dfdb1d835c85ed32da522c4bb500))
+
 ## [0.5.1](https://github.com/bedrock-python/clientwright/compare/clientwright-v0.5.0...clientwright-v0.5.1) (2026-10-16)
 
 
