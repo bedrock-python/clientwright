@@ -75,7 +75,8 @@ CAPABILITIES = AdapterCapabilities(
             "RetryMode.DELEGATED is the documented carve-out here: RetryConfig is translated into "
             "urllib3.util.Retry and the native machinery runs the loop below the seam. Per-attempt metrics are "
             "honestly absent (attempts live inside conn.urlopen); observe them via response.retries.history. "
-            "The backoff multiplier is fixed at 2 by urllib3; RetryConfig.multiplier is not translated."
+            "The backoff multiplier is fixed at 2 by urllib3 and it keeps no retry budget; RetryConfig.multiplier "
+            "and budget_ratio are not translated."
         ),
         "timeout_pool": (
             "The only adapter where the pool timeout is real: pool_timeout is injected per call when "

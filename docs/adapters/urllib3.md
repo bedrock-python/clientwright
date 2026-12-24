@@ -45,19 +45,24 @@ config = ClientConfig(
 )
 ```
 
-Your `RetryConfig` is translated into a `urllib3.util.Retry` (attempts, backoff
-factor, status list, redirect cap) and urllib3 runs the attempts *below* the
-seam. Two honest consequences, both declared:
+Your `RetryConfig` is translated into a `urllib3.util.Retry` and urllib3 runs the
+attempts *below* the seam. The parts `Retry` has no parameter for still hold:
+`retryable_kinds`, `retry_after_max`, the per-call `idempotent` flag in both
+directions, and the total deadline, which shortens the timeouts of every further
+attempt and ends the loop when the next wait would not fit. What changes:
 
 - `http_client_attempts_total` is **not emitted** — the engine cannot see
   attempts it does not perform, and fabricating one record per logical call
   would be a lie. Call-level metrics remain complete.
 - Per-attempt engine features (attempt ceilings, per-attempt deadline stamping)
-  do not apply inside the delegated loop; the total deadline still caps the
-  logical call from outside.
+  do not apply inside the delegated loop.
+- `multiplier` and `budget_ratio` are not translated: urllib3 always doubles its
+  backoff, starts it after the second failure and keeps no retry budget.
+- A connection that was never made is retried for any method, `POST` included,
+  because nothing reached the server. `idempotent=False` turns that off too.
 
-`DELEGATED` on any other adapter is refused at build time — no other SDK has a
-native engine worth delegating to.
+`DELEGATED` on any other adapter means no retries at all: no other SDK has a
+native engine worth delegating to, and the build does not reject it.
 
 ## Per-call options
 

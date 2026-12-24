@@ -427,8 +427,8 @@ What each one will not do:
   engine is an instance attribute, not a subclass. It is the only adapter where
   `pool_acquire` is real, and then only when `pool.max_connections_per_host` makes the pool
   blocking. It is also the only adapter that honours `RetryMode.DELEGATED`, translating
-  `RetryConfig` into `urllib3.util.Retry` — `multiplier` is not translated, because urllib3
-  fixes the base at 2. Environment proxies are not read; pass `ProxyConfig(url=...)`.
+  `RetryConfig` into `urllib3.util.Retry` — `multiplier` (urllib3 fixes the base at 2) and
+  `budget_ratio` are not translated. Environment proxies are not read; pass `ProxyConfig(url=...)`.
 
 ## Rules that hold or break the code
 
