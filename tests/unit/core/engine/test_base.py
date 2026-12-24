@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from clientwright.core.engine.base import (
     deadline_header_value,
     default_response_outcome,
@@ -36,6 +38,12 @@ def test__retry_after__parses_digits_dates_and_garbage() -> None:
     assert parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT") == 0.0  # in the past -> floor 0
     assert parse_retry_after("nonsense") is None
     assert parse_retry_after(None) is None
+
+
+@pytest.mark.parametrize("value", ["\xb2", "1\xb3", "\u0663"])
+def test__retry_after__digits_outside_ascii__ignored(value: str) -> None:
+    # str.isdigit() accepts all of these, float() raises on the superscripts.
+    assert parse_retry_after(value) is None
 
 
 # --- header helpers ---
