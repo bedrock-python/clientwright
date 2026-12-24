@@ -71,6 +71,10 @@ While `HALF_OPEN`, at most `half_open_max_calls` probes fly at once — includin
 call that triggered the transition, which consumes a slot like any other probe.
 Everyone else keeps getting fast local rejections until a probe closes the circuit.
 
+A result counts only for the state its call was admitted in. A slow call that started
+before the circuit opened says nothing about the recovery, so whatever comes back
+neither closes the circuit nor frees the probe's slot.
+
 ## Choosing the key
 
 By default the breaker keys on **origin** (`scheme://host:port`) — one upstream,

@@ -15,7 +15,9 @@ import pytest
 from clientwright.core.config import CircuitBreakerConfig, PoolConfig, RedirectMode
 from clientwright.core.contracts.adapter import AdapterDeps
 from clientwright.core.errors import CircuitOpenError, DeadlineExceededError
-from clientwright.core.model import ConnMetrics
+from clientwright.core.model import ConnMetrics, FailureKind, Outcome
+from clientwright.core.policy.circuit import CircuitState
+from clientwright.core.testing import ManualClock
 from tests.helpers.engine import (
     EngineRequest,
     FixedDeadlineSource,
@@ -67,6 +69,24 @@ def test__base_exception__aborts_the_breaker_instead_of_failing_it() -> None:
     assert harness.runtime.circuits is not None
     state = next(iter(harness.runtime.circuits.snapshot().values()))
     assert state.failures == 0
+
+
+def test__call_from_before_the_outage__does_not_close_the_circuit() -> None:
+    config = make_config(retry=None, circuit_breaker=CircuitBreakerConfig(fail_threshold=1, recovery_timeout=5.0))
+    clock = ManualClock()
+    harness = Harness(config, clock=clock, sync=True)
+    circuits = harness.runtime.circuits
+    assert circuits is not None
+
+    def slow_send(request: EngineRequest) -> FakeResponse:
+        key = request.info.circuit_key(CircuitBreakerConfig().key)
+        circuits.record(key, Outcome(kind=FailureKind.CONNECT_ERROR))  # someone else's call fails: OPEN
+        clock.advance(6.0)
+        circuits.check(key)  # and another one becomes the probe
+        return FakeResponse(200)
+
+    harness.engine.run(EngineRequest(), slow_send)
+    assert next(iter(circuits.snapshot().values())).state is CircuitState.HALF_OPEN
 
 
 def test__open_circuit__rejects_without_a_send() -> None:
