@@ -11,9 +11,12 @@ from __future__ import annotations
 from collections.abc import MutableMapping
 from typing import Any
 
+from ...core.engine.base import drop_headers
 from ...core.model import IDEMPOTENT_METHODS, RequestInfo, ResolvedTimeouts, origin_of
 from ...core.options import current_call_options
 from ._imports import Timeout
+
+_BODY_HEADERS = ("content-length", "content-type", "transfer-encoding")
 
 
 class Urllib3CallSpec:
@@ -88,8 +91,7 @@ class Urllib3RequestView:
         if method is not None:
             spec.method = method
         if drop_body:
-            for name in ("Content-Length", "Content-Type", "Transfer-Encoding"):
-                spec.headers.pop(name, None)
+            drop_headers(spec.headers, _BODY_HEADERS)
             spec.body = None
 
 

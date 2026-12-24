@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import email.utils
-from collections.abc import MutableMapping
+from collections.abc import Collection, MutableMapping
 
 from ..contracts.message import ResponseView
 from ..model import FailureKind, Outcome
@@ -46,10 +46,21 @@ def default_response_outcome(response: ResponseView) -> Outcome:
 
 
 def inject_static_headers(headers: MutableMapping[str, str], extra: dict[str, str]) -> None:
-    """setdefault semantics: caller-set headers always win."""
+    """setdefault semantics: caller-set headers always win, whatever their case."""
+    present = {name.lower() for name in headers}
     for name, value in extra.items():
-        if name not in headers:
+        if name.lower() not in present:
             headers[name] = value
+
+
+def drop_headers(headers: MutableMapping[str, str], names: Collection[str]) -> None:
+    """Remove ``names`` (lowercase) in whatever case the mapping holds them.
+
+    Not every SDK hands over a case-insensitive mapping: urllib3 headers are a
+    plain dict, where popping ``authorization`` leaves ``Authorization`` behind.
+    """
+    for present in [name for name in headers if name.lower() in names]:
+        headers.pop(present, None)
 
 
 def deadline_header_value(remaining: float) -> str:
@@ -60,6 +71,7 @@ __all__ = [
     "SKIP_REASONS",
     "deadline_header_value",
     "default_response_outcome",
+    "drop_headers",
     "inject_static_headers",
     "parse_retry_after",
 ]

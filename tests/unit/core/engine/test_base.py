@@ -47,6 +47,12 @@ def test__inject_static_headers__setdefault_semantics() -> None:
     assert headers == {"x-set-by-caller": "caller", "x-new": "config"}
 
 
+def test__inject_static_headers__caller_wins_in_another_case() -> None:
+    headers = {"authorization": "caller"}
+    inject_static_headers(headers, {"Authorization": "config"})
+    assert headers == {"authorization": "caller"}
+
+
 def test__deadline_header_value__whole_milliseconds_floored_at_zero() -> None:
     assert deadline_header_value(1.5) == "1500"
     assert deadline_header_value(0.0004) == "0"

@@ -7,6 +7,10 @@ per-attempt metrics honestly absent).
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 import pytest
 
 urllib3 = pytest.importorskip("urllib3", reason="requires the [urllib3] extra")
@@ -34,6 +38,26 @@ def build(config: ClientConfig, deps: AdapterDeps) -> urllib3.PoolManager:
     client = clientwright.build_sync("urllib3", config, deps)
     assert type(client) is urllib3.PoolManager
     return client
+
+
+@pytest.fixture
+def redirecting_url(origin: OriginServer) -> Iterator[str]:
+    """Another origin (same host, other port) answering 307 with a pointer to ``origin``."""
+
+    class _Redirect(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(307)
+            self.send_header("Location", origin.url + "/echo")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+    with HTTPServer(("127.0.0.1", 0), _Redirect) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{server.server_port}/"
+        server.shutdown()
 
 
 # --- basics ---
@@ -138,6 +162,26 @@ def test__post_303__demoted_to_get_with_dropped_body(origin: OriginServer, deps:
     assert payload["method"] == "GET"
     assert payload["body"] == ""
     manager.clear()
+
+
+@pytest.mark.parametrize("name", ["Authorization", "authorization", "Cookie", "Proxy-Authorization"])
+def test__cross_origin_hop__strips_credentials_in_any_case(redirecting_url: str, deps: AdapterDeps, name: str) -> None:
+    manager = build(config_for(), deps)
+    response = manager.request("GET", redirecting_url, headers={name: "secret", "X-Kept": "yes"})
+    received = response.json()["headers"]
+    manager.clear()
+    assert received["x-kept"] == "yes"
+    assert name.lower() not in received
+
+
+def test__demoted_hop__drops_lowercase_body_headers(origin: OriginServer, deps: AdapterDeps) -> None:
+    manager = build(config_for(), deps)
+    headers = {"content-type": "text/plain", "content-length": "4"}
+    response = manager.request("POST", origin.url + "/redirect/1", body=b"body", headers=headers)
+    received = response.json()["headers"]
+    manager.clear()
+    assert "content-type" not in received
+    assert "content-length" not in received
 
 
 # --- deadline ---
