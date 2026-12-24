@@ -85,16 +85,20 @@ class SyncOriginLimiter:
                 self._semaphores[origin] = semaphore
             return semaphore
 
-    def acquire(self, origin: str) -> _SyncSlot:
-        return _SyncSlot(self._semaphore(origin))
+    def acquire(self, origin: str, *, timeout: float | None = None) -> _SyncSlot:
+        """A slot to enter; entering raises ``TimeoutError`` when none frees up in time."""
+        return _SyncSlot(self._semaphore(origin), timeout)
 
 
 class _SyncSlot:
-    def __init__(self, semaphore: threading.BoundedSemaphore) -> None:
+    def __init__(self, semaphore: threading.BoundedSemaphore, timeout: float | None) -> None:
         self._semaphore = semaphore
+        self._timeout = timeout
 
     def __enter__(self) -> None:
-        self._semaphore.acquire()
+        timeout = None if self._timeout is None else max(self._timeout, 0.0)
+        if not self._semaphore.acquire(timeout=timeout):
+            raise TimeoutError("no free slot for this origin")
 
     def __exit__(
         self,

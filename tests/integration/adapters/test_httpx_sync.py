@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -15,7 +16,7 @@ from clientwright.adapters.httpx import (  # noqa: E402
     HttpxDeadlineExceededError,
     HttpxTooManyRedirectsError,
 )
-from clientwright.core.config import CircuitBreakerConfig  # noqa: E402
+from clientwright.core.config import CircuitBreakerConfig, PoolConfig  # noqa: E402
 from clientwright.core.testing import OriginServer, RecordingMetrics  # noqa: E402
 
 from ..conftest import base_config  # noqa: E402
@@ -118,3 +119,22 @@ def test__runtime_shared_between_clients__breaker_state_survives(origin: OriginS
     with pytest.raises(HttpxCircuitOpenError):
         client_two.get("/status/503")  # APP-scope runtime carried the open circuit over
     client_two.close()
+
+
+def test__busy_host__queued_call_gives_up_at_the_total(origin: OriginServer, deps: AdapterDeps) -> None:
+    pool = PoolConfig(max_connections_per_host=1)
+    config = base_config(origin, retry=None, timeout=TimeoutConfig(total=0.4), pool=pool)
+    handle = clientwright.build_sync_handle("httpx", config, deps)
+    holder = clientwright.build_sync(
+        "httpx", base_config(origin, retry=None, pool=pool), AdapterDeps(runtime=handle.runtime)
+    )
+    holding = threading.Thread(target=holder.get, args=("/slow/1.5",), daemon=True)
+    holding.start()
+    time.sleep(0.1)
+    started = time.monotonic()
+    with pytest.raises(HttpxDeadlineExceededError):
+        handle.client.get("/echo")
+    assert time.monotonic() - started < 1.0
+    holding.join()
+    handle.client.close()
+    holder.close()

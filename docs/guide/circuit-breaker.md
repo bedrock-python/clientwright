@@ -40,7 +40,8 @@ answering, just not the way you hoped.
 Cancelled calls are a third category: neither success nor failure. If the caller
 gave up (or an ambient [deadline budget](deadline-budget.md) cancelled the task),
 the engine tells the breaker to *abort* the call — releasing its half-open slot
-without polluting the count in either direction.
+without polluting the count in either direction. The same goes for a call whose total
+ran out before anything was sent.
 
 ## The state machine
 

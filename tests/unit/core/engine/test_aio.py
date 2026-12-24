@@ -156,6 +156,66 @@ async def test__total_deadline_exhausted_mid_attempt__deadline_error() -> None:
     assert harness.call_outcomes == ["total_timeout"]
 
 
+async def test__no_free_slot__total_deadline_ends_the_wait() -> None:
+    config = make_config(
+        retry=None,
+        timeout=TimeoutConfig(total=0.1),
+        pool=PoolConfig(max_connections_per_host=1),
+        circuit_breaker=CircuitBreakerConfig(fail_threshold=1),
+    )
+    harness = Harness(config)
+    assert harness.runtime.async_limiter is not None
+    script = ScriptedSend(FakeResponse(200))
+    async with harness.runtime.async_limiter.acquire(EngineRequest().info.origin):
+        with pytest.raises(DeadlineExceededError):
+            await asyncio.wait_for(harness.engine.run(EngineRequest(), as_async_send(script)), timeout=2.0)
+        assert script.sent == 0
+        assert harness.call_outcomes == ["total_timeout"]
+    # The slot is free again, and the origin was not blamed for the queue.
+    result = await harness.engine.run(EngineRequest(), as_async_send(script))
+    assert result.status_code == 200
+
+
+async def test__slow_request_body__total_deadline_ends_the_freeze(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = make_config(
+        retry=None, timeout=TimeoutConfig(total=0.1), circuit_breaker=CircuitBreakerConfig(fail_threshold=1)
+    )
+    harness = Harness(config)
+
+    async def slow_freeze(request: EngineRequest) -> bool:
+        await asyncio.sleep(2.0)
+        return True
+
+    script = ScriptedSend(FakeResponse(200))
+    with monkeypatch.context() as patch:
+        patch.setattr(harness.normalizer, "freeze", slow_freeze)
+        with pytest.raises(DeadlineExceededError):
+            await asyncio.wait_for(harness.engine.run(EngineRequest(), as_async_send(script)), timeout=1.0)
+    assert script.sent == 0
+    result = await harness.engine.run(EngineRequest(), as_async_send(script))
+    assert result.status_code == 200  # nothing was sent, so the circuit is still closed
+
+
+async def test__body_raises_its_own_timeout_error__not_taken_for_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = Harness(make_config())
+
+    async def failing_freeze(request: EngineRequest) -> bool:
+        raise TimeoutError("the body's source")
+
+    monkeypatch.setattr(harness.normalizer, "freeze", failing_freeze)
+    with pytest.raises(TimeoutError, match="the body's source"):
+        await harness.engine.run(EngineRequest(), as_async_send(ScriptedSend()))
+
+
+async def test__budget_spent_before_the_first_send__does_not_trip_the_breaker() -> None:
+    config = make_config(retry=None, circuit_breaker=CircuitBreakerConfig(fail_threshold=1))
+    harness = Harness(config, deps=AdapterDeps(deadline_source=FixedDeadlineSource(0.0)))
+    with pytest.raises(DeadlineExceededError):
+        await harness.engine.run(EngineRequest(), as_async_send(ScriptedSend()))
+    assert harness.runtime.circuits is not None
+    assert next(iter(harness.runtime.circuits.snapshot().values())).failures == 0
+
+
 async def test__deadline_header__stamped_with_remaining_budget() -> None:
     config = make_config(timeout=TimeoutConfig(total=20.0), deadline_header="X-Deadline-Ms")
     harness = Harness(config)
