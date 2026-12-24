@@ -23,7 +23,8 @@ config = ClientConfig(
 ```
 
 `total` starts ticking when the call enters the engine and covers *everything*
-inside it: every attempt, every backoff sleep, every redirect hop. It is measured
+inside it: the wait for a per-host slot, every attempt, every backoff sleep, every
+redirect hop, and on the async httpx family the reading of a streamed request body. It is measured
 on a monotonic clock. Before each attempt the engine computes the remaining budget,
 clamps every phase timeout to it, and refuses to start an attempt (or a backoff
 sleep) that cannot fit.

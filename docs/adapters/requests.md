@@ -59,8 +59,10 @@ with call_options(route="/reports/{id}", idempotent=True):
   (`max_retries=Retry(0)`); the engine is the only retry loop.
 - **HTTP/2: absent.** requests is HTTP/1.1; asking for `http2=True` lands in
   `report.dropped` (and fails a `strict` build).
-- **Pool-acquire timeout: absent** — declared dropped, with the engine's
-  per-origin limiter available as the emulated alternative for per-host capping.
+- **Pool-acquire timeout: absent** — declared dropped. With
+  `max_connections_per_host` set, a call that finds the pool full waits until a
+  connection comes back, and neither the connect timeout nor the total ends that
+  wait. Keep the limit above your thread count, or use httpx or urllib3.
 - **mTLS with an encrypted key**: requests cannot take a key password; the
   three-element `cert` tuple is rejected at build rather than passed to a
   library that would ignore the password.

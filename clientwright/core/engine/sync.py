@@ -112,7 +112,10 @@ class SyncAttemptEngine:
         circuit_key: str | None = None
         with ExitStack() as stack:
             if plan.use_origin_limiter and runtime.sync_limiter is not None:
-                stack.enter_context(runtime.sync_limiter.acquire(info.origin))
+                try:
+                    stack.enter_context(runtime.sync_limiter.acquire(info.origin, timeout=deadline.remaining()))
+                except TimeoutError as error:
+                    raise DeadlineExceededError(deadline.total or 0.0) from error
             if runtime.circuits is not None and plan.config.circuit_breaker is not None:
                 circuit_key = info.circuit_key(plan.config.circuit_breaker.key)
                 runtime.circuits.check(circuit_key)
@@ -124,6 +127,9 @@ class SyncAttemptEngine:
                 response, outcome = self._hops(request, send, deadline, observation)
             except CallError as error:
                 outcome = self._call_error_outcome(error)
+                # The deadline can run out before the first send, on a slow body or
+                # an ambient budget already spent. That says nothing about the origin.
+                aborted = observation.attempts == 0
                 raise
             except BaseException:
                 # No classified outcome: neither success nor failure for the breaker.

@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from clientwright.core.config import CircuitBreakerConfig, PoolConfig, RedirectMode
+from clientwright.core.config import CircuitBreakerConfig, PoolConfig, RedirectMode, TimeoutConfig
 from clientwright.core.contracts.adapter import AdapterDeps
 from clientwright.core.errors import CircuitOpenError, DeadlineExceededError
 from clientwright.core.model import ConnMetrics
@@ -118,6 +118,45 @@ def test__call_error_from_below__classified_not_wrapped() -> None:
     with pytest.raises(DeadlineExceededError):
         harness.engine.run(EngineRequest(), as_sync_send(ScriptedSend(DeadlineExceededError(1.0))))
     assert harness.call_outcomes == ["total_timeout"]
+
+
+def test__no_free_slot__total_deadline_ends_the_wait() -> None:
+    config = make_config(
+        retry=None,
+        timeout=TimeoutConfig(total=0.1),
+        pool=PoolConfig(max_connections_per_host=1),
+        circuit_breaker=CircuitBreakerConfig(fail_threshold=1),
+    )
+    harness = Harness(config, sync=True)
+    assert harness.runtime.sync_limiter is not None
+    script = ScriptedSend(FakeResponse(200))
+    raised: list[BaseException] = []
+
+    def queued_call() -> None:
+        try:
+            harness.engine.run(EngineRequest(), as_sync_send(script))
+        except DeadlineExceededError as error:
+            raised.append(error)
+
+    with harness.runtime.sync_limiter.acquire(EngineRequest().info.origin):
+        # A thread, so that a wait without a limit fails the test instead of hanging it.
+        thread = threading.Thread(target=queued_call, daemon=True)
+        thread.start()
+        thread.join(timeout=2.0)
+        assert len(raised) == 1
+    assert script.sent == 0
+    assert harness.call_outcomes == ["total_timeout"]
+    result = harness.engine.run(EngineRequest(), as_sync_send(script))
+    assert result.status_code == 200
+
+
+def test__budget_spent_before_the_first_send__does_not_trip_the_breaker() -> None:
+    config = make_config(retry=None, circuit_breaker=CircuitBreakerConfig(fail_threshold=1))
+    harness = Harness(config, deps=AdapterDeps(deadline_source=FixedDeadlineSource(0.0)), sync=True)
+    with pytest.raises(DeadlineExceededError):
+        harness.engine.run(EngineRequest(), as_sync_send(ScriptedSend()))
+    assert harness.runtime.circuits is not None
+    assert next(iter(harness.runtime.circuits.snapshot().values())).failures == 0
 
 
 def test__per_origin_limiter__bounds_concurrent_sends_across_threads() -> None:

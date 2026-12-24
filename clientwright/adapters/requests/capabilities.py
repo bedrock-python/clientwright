@@ -71,7 +71,7 @@ CAPABILITIES = AdapterCapabilities(
             "requests has NO session-level timeout default - a bare session.get() hangs forever. The engine "
             "closes that hole: every attempt is sent with the planned (connect, read) tuple."
         ),
-        "timeout_pool": "HTTPAdapter.send never forwards pool_timeout; a saturated blocking pool waits inside connect.",
+        "timeout_pool": "HTTPAdapter.send never forwards pool_timeout; a saturated pool is waited for without a limit.",
         "pool_limits": (
             "requests pools are per-host (pool_maxsize); there is no global cap - pool_connections is an LRU of "
             "host pools, not a limit."

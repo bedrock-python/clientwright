@@ -105,6 +105,17 @@ class AsyncAttemptEngine:
         ambient = self._deps.deadline_source.remaining() if self._deps.deadline_source is not None else None
         return Deadline.intersect(self._runtime.clock, self._plan.config.timeout.total, ambient)
 
+    async def _within[T](self, deadline: Deadline, step: Awaitable[T]) -> T:
+        """Bound a wait that comes before the attempts, which have a ceiling of their own."""
+        scope = asyncio.timeout(deadline.remaining())
+        try:
+            async with scope:
+                return await step
+        except TimeoutError as error:
+            if scope.expired():
+                raise DeadlineExceededError(deadline.total or 0.0) from error
+            raise
+
     async def _admitted(
         self, request: RequestView, send: AsyncSend, observation: CallObservation, deadline: Deadline
     ) -> tuple[ResponseView | None, Outcome]:
@@ -115,7 +126,8 @@ class AsyncAttemptEngine:
         circuit_key: str | None = None
         async with AsyncExitStack() as stack:
             if plan.use_origin_limiter and runtime.async_limiter is not None:
-                await stack.enter_async_context(runtime.async_limiter.acquire(info.origin))
+                slot = runtime.async_limiter.acquire(info.origin)
+                await self._within(deadline, stack.enter_async_context(slot))
             if runtime.circuits is not None and plan.config.circuit_breaker is not None:
                 circuit_key = info.circuit_key(plan.config.circuit_breaker.key)
                 runtime.circuits.check(circuit_key)
@@ -127,6 +139,9 @@ class AsyncAttemptEngine:
                 response, outcome = await self._hops(request, send, deadline, observation)
             except CallError as error:
                 outcome = self._call_error_outcome(error)
+                # The deadline can run out before the first send, on a slow body or
+                # an ambient budget already spent. That says nothing about the origin.
+                aborted = observation.attempts == 0
                 raise
             except BaseException:
                 # Cancellation or an adapter fault: no classified outcome, so it
@@ -147,7 +162,7 @@ class AsyncAttemptEngine:
         self, request: RequestView, send: AsyncSend, deadline: Deadline, observation: CallObservation
     ) -> tuple[ResponseView | None, Outcome]:
         plan = self._plan
-        replayable = await self._freeze_if_needed(request)
+        replayable = await self._within(deadline, self._freeze_if_needed(request))
         history: list[Attempt] = []
         while True:
             response, outcome = await self._attempts(request, send, deadline, observation, history, replayable)

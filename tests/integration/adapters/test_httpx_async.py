@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import AsyncIterator
 
 import pytest
 
@@ -17,7 +19,7 @@ from clientwright.adapters.httpx import (  # noqa: E402
     HttpxDeadlineExceededError,
     HttpxTooManyRedirectsError,
 )
-from clientwright.core.config import CircuitBreakerConfig  # noqa: E402
+from clientwright.core.config import CircuitBreakerConfig, PoolConfig  # noqa: E402
 from clientwright.core.testing import OriginServer, RecordingMetrics  # noqa: E402
 
 from ..conftest import base_config  # noqa: E402
@@ -250,4 +252,39 @@ async def test__failure_paths__never_leak_inflight(
     assert metrics.inflight_balance == 0
     statuses = [record["status"] for record in metrics.calls]
     assert statuses.count("none") == 2  # both failures observed with status=none
+    await client.aclose()
+
+
+# --- the total covers what happens before the first send ---
+
+
+async def test__busy_host__queued_call_gives_up_at_the_total(origin: OriginServer, deps: AdapterDeps) -> None:
+    config = base_config(
+        origin, retry=None, timeout=TimeoutConfig(total=0.4), pool=PoolConfig(max_connections_per_host=1)
+    )
+    handle = clientwright.build_handle("httpx", config, deps)
+    patient = base_config(origin, retry=None, pool=PoolConfig(max_connections_per_host=1))
+    holder = clientwright.build("httpx", patient, AdapterDeps(runtime=handle.runtime))
+    holding = asyncio.create_task(holder.get("/slow/1.5"))
+    await asyncio.sleep(0.1)
+    started = time.monotonic()
+    with pytest.raises(HttpxDeadlineExceededError):
+        await handle.client.get("/echo")
+    assert time.monotonic() - started < 1.0
+    assert (await holding).status_code == 200
+    await handle.client.aclose()
+    await holder.aclose()
+
+
+async def test__slow_body_generator__cut_at_the_total(origin: OriginServer, deps: AdapterDeps) -> None:
+    async def trickle() -> AsyncIterator[bytes]:
+        for _ in range(4):
+            await asyncio.sleep(0.5)
+            yield b"x"
+
+    client = await build(base_config(origin, timeout=TimeoutConfig(total=0.4)), deps)
+    started = time.monotonic()
+    with pytest.raises(HttpxDeadlineExceededError):
+        await client.put("/echo", content=trickle())
+    assert time.monotonic() - started < 1.0
     await client.aclose()
