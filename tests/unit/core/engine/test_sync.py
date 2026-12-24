@@ -154,3 +154,10 @@ def test__conn_metrics__land_on_the_attempt_and_the_call_span() -> None:
     assert attributes["http.connection.dns_duration"] == 0.01
     assert attributes["http.connection.connect_duration"] == 0.02
     assert attributes["http.connection.reused"] is True
+
+
+def test__redirect_to_an_unparsable_location__discards_the_response() -> None:
+    harness = Harness(make_config(), sync=True)
+    with pytest.raises(ValueError):
+        harness.engine.run(EngineRequest(), as_sync_send(ScriptedSend(redirect_response("http://[::1"))))
+    assert harness.normalizer.discards == 1
