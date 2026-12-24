@@ -410,10 +410,9 @@ class AsyncFamilyNormalizer:
         return default_response_outcome(response)
 
     async def freeze(self, request: Any) -> bool:
-        try:
-            await request.native.aread()
-        except Exception:
-            return False
+        # A failing read is the caller's own body raising. Its exception goes to
+        # the caller: the body is half-consumed, a send could only hide the cause.
+        await request.native.aread()
         return True
 
     async def rewind(self, request: Any) -> None:
@@ -470,10 +469,7 @@ class SyncFamilyNormalizer:
         return default_response_outcome(response)
 
     def freeze(self, request: Any) -> bool:
-        try:
-            request.native.read()
-        except Exception:
-            return False
+        request.native.read()  # may raise the caller's own exception, see the async twin
         return True
 
     def rewind(self, request: Any) -> None:

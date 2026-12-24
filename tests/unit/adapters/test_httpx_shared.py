@@ -336,11 +336,12 @@ def _sync_normalizer() -> SyncHttpxNormalizer:
     return SyncHttpxNormalizer(dict(DEFAULT_TIMEOUT), _FakeClock())
 
 
-async def test__async_freeze__false_when_the_body_cannot_be_read() -> None:
+async def test__async_freeze__raises_what_the_body_raises() -> None:
     normalizer = _async_normalizer()
     request = httpx.Request("POST", "https://a.example/x", stream=_UnreadableAsyncStream())
     view = normalizer.wrap_request(request)
-    assert await normalizer.freeze(view) is False
+    with pytest.raises(RuntimeError, match="stream cannot be read"):
+        await normalizer.freeze(view)
 
 
 async def test__async_discard__swallows_a_failing_close() -> None:
@@ -355,11 +356,12 @@ def test__async_conn_metrics__honestly_absent() -> None:
     assert normalizer.conn_metrics(view) is None
 
 
-def test__sync_freeze__false_when_the_body_cannot_be_read() -> None:
+def test__sync_freeze__raises_what_the_body_raises() -> None:
     normalizer = _sync_normalizer()
     request = httpx.Request("POST", "https://a.example/x", stream=_UnreadableSyncStream())
     view = normalizer.wrap_request(request)
-    assert normalizer.freeze(view) is False
+    with pytest.raises(RuntimeError, match="stream cannot be read"):
+        normalizer.freeze(view)
 
 
 def test__sync_discard__swallows_a_failing_close() -> None:

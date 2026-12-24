@@ -66,7 +66,8 @@ A retry-worthy failure is necessary but not sufficient. In order:
    generator, an open socket — vetoes every repeat. No half-sent uploads, ever.
    The veto is a counter and the response you already have, never an exception:
    `NotReplayableError` is exported for code that wants to make it fatal itself,
-   and the engine does not raise it.
+   and the engine does not raise it. A body that raises while it is read is a
+   different case: that exception reaches you, and nothing is sent.
 4. **The deadline.** A backoff sleep that would land past the remaining total is
    pointless; the engine returns the failure now instead of burning the budget.
 5. **The retry budget.** See below.
