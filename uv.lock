@@ -2167,11 +2167,11 @@ wheels = [
 
 [[package]]
 name = "servicewright"
-version = "0.15.0"
+version = "0.15.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/80/c9/31e79e1f651893b13cecd032f68d02abc25dcd956de7e479f3f8f691c563/servicewright-0.15.0.tar.gz", hash = "sha256:c78d7c6ed330c685c959a0bdfc3d72871f6a45107ace13f47fc519a897c9d1eb", size = 128386, upload-time = "2026-11-13T08:51:18.778Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/6f/ca5a22aa6b7bd4b8b7d7566e2b3d78740c65df10ab8244fb3baf985e018a/servicewright-0.15.1.tar.gz", hash = "sha256:c1aceb613f56032ce13a95a7e9b68a2e6b1e3865c6ec7f13e7a89fe1217f9222", size = 129700, upload-time = "2026-12-24T13:06:16.411Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4f/d8/4d868fab44ab56b06b342c98150be8f635cf4b9da90dcdf5d8d93e0829f9/servicewright-0.15.0-py3-none-any.whl", hash = "sha256:9443f2cbde45037883c95aea8f244d7721b8176a83ffce7efff83818a321709c", size = 185989, upload-time = "2026-11-13T08:51:17.249Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/d9/1288d309843e10ff705f05ecfef66625e0b3aace777f580a1b792028f1b5/servicewright-0.15.1-py3-none-any.whl", hash = "sha256:0e1b0a329bd968ca579fa50de7585723b95753ac7a627d55fa1f9a087ed922be", size = 186992, upload-time = "2026-12-24T13:06:15.008Z" },
 ]
 
 [[package]]
