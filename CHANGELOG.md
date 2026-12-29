@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/bedrock-python/clientwright/compare/clientwright-v0.5.3...clientwright-v0.6.0) (2026-12-29)
+
+
+### Features
+
+* support Python 3.15 ([#116](https://github.com/bedrock-python/clientwright/issues/116)) ([ecc0e02](https://github.com/bedrock-python/clientwright/commit/ecc0e02682271a7501b8b180d3c5804f2bc720ea))
+
 ## [0.5.3](https://github.com/bedrock-python/clientwright/compare/clientwright-v0.5.2...clientwright-v0.5.3) (2026-12-24)
 
 
